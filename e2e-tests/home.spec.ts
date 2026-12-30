@@ -11,7 +11,9 @@ const expectedRoleCount = readdirSync(jobsDir).filter((f) => f.endsWith('.md')).
 test.describe('Open roles listing', () => {
     test('shows the roles grid with all postings', async ({ page }) => {
         await page.goto('/');
-        await expect(page.getByRole('heading', { name: 'Open roles' })).toBeVisible();
+        await expect(
+            page.getByRole('heading', { name: 'Open roles', exact: true }),
+        ).toBeVisible();
 
         const grid = page.getByTestId('roles-grid');
         await expect(grid).toBeVisible();
@@ -25,6 +27,70 @@ test.describe('Open roles listing', () => {
         await firstCard.click();
         await expect(page.getByTestId('role-detail-title')).toHaveText(title!.trim());
         await expect(page.getByTestId('apply-form')).toBeVisible();
+    });
+
+    test('filters roles independently and resets the listing', async ({ page }) => {
+        await page.goto('/');
+        const visibleCards = page.locator('[data-testid="role-card"]:visible');
+
+        await test.step('filter by department', async () => {
+            await page.getByTestId('department-filter').selectOption('Technology');
+            await expect(visibleCards).toHaveCount(2);
+            await expect(
+                visibleCards.filter({ hasText: 'Technology' }),
+            ).toHaveCount(2);
+        });
+
+        await test.step('reset department filtering', async () => {
+            await page.getByTestId('filter-reset').click();
+            await expect(visibleCards).toHaveCount(expectedRoleCount);
+        });
+
+        await test.step('filter by location', async () => {
+            await page.getByTestId('location-filter').selectOption('Vancouver, Canada');
+            await expect(visibleCards).toHaveCount(2);
+        });
+
+        await test.step('reset location filtering', async () => {
+            await page.getByTestId('filter-reset').click();
+            await expect(visibleCards).toHaveCount(expectedRoleCount);
+        });
+    });
+
+    test('combines filters with OR semantics and shows empty results', async ({ page }) => {
+        await page.goto('/');
+        const visibleCards = page.locator('[data-testid="role-card"]:visible');
+
+        await test.step('combine department and location', async () => {
+            await page.getByTestId('department-filter').selectOption('Technology');
+            await page.getByTestId('location-filter').selectOption('Vancouver, Canada');
+            await expect(visibleCards).toHaveCount(4);
+        });
+
+        await test.step('show an empty state for unknown filter values', async () => {
+            await page.getByTestId('department-filter').evaluate((select: HTMLSelectElement) => {
+                select.add(new Option('Unknown department', 'Unknown department'));
+                select.value = 'Unknown department';
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            await page.getByTestId('location-filter').evaluate((select: HTMLSelectElement) => {
+                select.add(new Option('Unknown location', 'Unknown location'));
+                select.value = 'Unknown location';
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+
+            await expect(page.getByTestId('empty-state')).toBeVisible();
+            await expect(page.getByTestId('empty-state-text')).toContainText(
+                'No roles match these filters',
+            );
+            await expect(page.getByTestId('roles-grid')).toBeHidden();
+        });
+
+        await test.step('reset restores all roles', async () => {
+            await page.getByTestId('filter-reset').click();
+            await expect(visibleCards).toHaveCount(expectedRoleCount);
+            await expect(page.getByTestId('empty-state')).toBeHidden();
+        });
     });
 
     for (const { title, location } of [
